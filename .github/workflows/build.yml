@@ -1,0 +1,69 @@
+name: Build APK (Audio-Ready)
+
+on:
+  workflow_dispatch:
+    inputs:
+      include_audio:
+        description: 'تضمين ملفات الصوت في البناء (فعّلها لاحقاً عند إضافة الصوت)'
+        required: false
+        default: false
+        type: boolean
+  push:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Unzip Project Archive (if exists)
+        run: |
+          for z in *.zip; do
+            if [ -f "$z" ]; then
+              echo "Extracting $z..."
+              unzip -o "$z"
+              rm "$z"
+            fi
+          done
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Prepare Audio Directory & Build APK
+        run: |
+          SETTINGS_PATH=$(find . -name "settings.gradle*" | head -n 1)
+          if [ -z "$SETTINGS_PATH" ]; then
+            echo "Error: Could not find settings.gradle! Files found in repo:"
+            ls -la
+            exit 1
+          fi
+          PROJECT_DIR=$(dirname "$SETTINGS_PATH")
+          cd "$PROJECT_DIR"
+
+          mkdir -p app/src/main/assets/audio
+
+          if [ "${{ github.event.inputs.include_audio }}" != "true" ]; then
+            rm -rf app/src/main/assets/audio/*
+            rm -rf app/src/main/res/raw/*.opus app/src/main/res/raw/*.mp3
+          fi
+
+          if [ -f "./gradlew" ]; then
+            chmod +x ./gradlew
+            ./gradlew assembleDebug
+          else
+            gradle assembleDebug
+          fi
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: QuranApp-APK
+          path: "**/app/build/outputs/apk/debug/*.apk"
